@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import readline from 'node:readline/promises';
 import fs from 'node:fs/promises'
 import dotenv from "dotenv"
+import chalk from "chalk";
 
 dotenv.config();
 
@@ -29,7 +30,7 @@ export class AIAgent {
   }
 }
 
-const backgroundAgent = new AIAgent(process.env.OPEN_AI_KEY, "You are a helpful assistant of Ego Jinpachi, your job is to summarize the user's background information enough so Ego can identify their strengths and weaknesses.");
+const backgroundAgent = new AIAgent(process.env.OPEN_AI_KEY!, "You are a helpful assistant of Ego Jinpachi, your job is to summarize the user's background information enough so Ego can identify their strengths and weaknesses.");
 const userInfo = JSON.parse(await fs.readFile('/home/martin-morel/Desktop/ego/userInfo.json', 'utf8'));
 
 if (!userInfo[0].background) {
@@ -63,10 +64,11 @@ if (!userInfo[0].background) {
 export class EgoAgent {
   private client: OpenAI;
   private systemPrompt: string;
+  private memory: string[];
 
-  constructor(apiKey: string) {
+  constructor(apiKey: string, memory: string[] = []) {
     this.client = new OpenAI({ apiKey });
-
+    this.memory = memory;
     this.systemPrompt = `
     You are EGO, an elite performance coach inspired by Ego Jinpachi from Blue Lock.
 
@@ -88,9 +90,17 @@ export class EgoAgent {
         { role: "user", content: userInput }
       ]
     });
+    if (response.choices[0]?.message?.content) {
+      this.memory.push(`User: ${userInput}`);
+      this.memory.push(`Ego: ${response.choices[0].message.content}`);
+      return response.choices[0].message.content;
+    }
+    return "";
+  }
 
-    return response.choices[0].message.content;
-}
+  getMemory() {
+    return this.memory;
+  }
 }
 
 export function generateMissionPrompt(context: string) {
@@ -108,7 +118,38 @@ Return:
 - Time limit
 `;
 } 
+const memoryJson = JSON.parse(await fs.readFile('/home/martin-morel/Desktop/ego/memory.json', 'utf8'));
+const ego_manager = new EgoAgent(process.env.OPEN_AI_KEY!, memoryJson.memory ?? []);
 
-const ego_response = await new EgoAgent(process.env.OPEN_AI_KEY).run(generateMissionPrompt(userInfo[0].background));
+// talk with ego
+// if user type the argument talk, start a chat with ego
+if (process.argv.includes("talk")) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
 
-console.log(ego_response)
+  console.log(chalk.cyan("Talk mode started. Type 'exit' to quit."));
+
+  while (true) {
+    const userInput = await rl.question(chalk.green('You: '));
+
+    if (userInput.trim().toLowerCase() === 'exit') {
+      break;
+    }
+
+    const ego_response = await ego_manager.run(userInput);
+    console.log(chalk.magenta(`Ego: ${ego_response}`));
+  }
+
+  rl.close();
+} else {
+  const ego_response = await ego_manager.run(generateMissionPrompt(userInfo[0].background));
+  console.log(chalk.magenta(`Ego: ${ego_response}`));
+}
+
+await fs.writeFile(
+  '/home/martin-morel/Desktop/ego/memory.json',
+  JSON.stringify({ memory: ego_manager.getMemory() }, null, 2),
+  'utf8'
+);
