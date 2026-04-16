@@ -1,11 +1,14 @@
 import OpenAI from "openai";
-import readline from 'node:readline/promises';
-import fs from 'node:fs/promises'
-import dotenv from "dotenv"
+import readline from "node:readline/promises";
+import fs from "node:fs/promises";
+import dotenv from "dotenv";
 import chalk from "chalk";
 
 dotenv.config();
-
+const user_info_path =
+  "/home/martin-morel/Desktop/on_going_projects/ego/userInfo.json";
+const memory_path =
+  "/home/martin-morel/Desktop/on_going_projects/ego/memory.json";
 export class AIAgent {
   private client: OpenAI;
   private model: string;
@@ -30,37 +33,41 @@ export class AIAgent {
   }
 }
 
-const backgroundAgent = new AIAgent(process.env.OPEN_AI_KEY!, "You are a helpful assistant of Ego Jinpachi, your job is to summarize the user's background information enough so Ego can identify their strengths and weaknesses.");
-const userInfo = JSON.parse(await fs.readFile('/home/martin-morel/Desktop/ego/userInfo.json', 'utf8'));
+const backgroundAgent = new AIAgent(
+  process.env.OPEN_AI_KEY!,
+  "You are a helpful assistant of Ego Jinpachi, your job is to summarize the user's background information enough so Ego can identify their strengths and weaknesses.",
+);
+const userInfo = JSON.parse(await fs.readFile(user_info_path, "utf8"));
 
 if (!userInfo[0].background) {
   const rl = readline.createInterface({
     input: process.stdin,
-    output: process.stdout
+    output: process.stdout,
   });
-  const userInput = await rl.question('Please give me some background information about yourself: ') 
-  rl.close()
-  
+  const userInput = await rl.question(
+    "Please give me some background information about yourself: ",
+  );
+  rl.close();
+
   const ai_response = await backgroundAgent.run(userInput);
-  console.log(userInfo)
+  console.log(userInfo);
   userInfo[0].background = ai_response;
-  
+
   const new_content = JSON.stringify(userInfo);
-  
+
   async function writeJsonFile(filename: string, content: string) {
-      try {
-          await fs.writeFile(filename, content, 'utf8');
-          console.log(`Successfully wrote to ${filename}`);
-      } catch (error) {
-          console.error('Failed to write file:', error);
-      }
+    try {
+      await fs.writeFile(filename, content, "utf8");
+      console.log(`Successfully wrote to ${filename}`);
+    } catch (error) {
+      console.error("Failed to write file:", error);
+    }
   }
-  
-  writeJsonFile('/home/martin-morel/Desktop/ego/userInfo.json', new_content);
+
+  writeJsonFile(user_info_path, new_content);
 }
 
 // modify the background key content from the userInfo.json file
-
 export class EgoAgent {
   private client: OpenAI;
   private systemPrompt: string;
@@ -87,8 +94,8 @@ export class EgoAgent {
       model: "gpt-4.1",
       messages: [
         { role: "system", content: this.systemPrompt },
-        { role: "user", content: userInput }
-      ]
+        { role: "user", content: userInput },
+      ],
     });
     if (response.choices[0]?.message?.content) {
       this.memory.push(`User: ${userInput}`);
@@ -117,24 +124,27 @@ Return:
 - Why it matters
 - Time limit
 `;
-} 
-const memoryJson = JSON.parse(await fs.readFile('/home/martin-morel/Desktop/ego/memory.json', 'utf8'));
-const ego_manager = new EgoAgent(process.env.OPEN_AI_KEY!, memoryJson.memory ?? []);
+}
+const memoryJson = JSON.parse(await fs.readFile(memory_path, "utf8"));
+const ego_manager = new EgoAgent(
+  process.env.OPEN_AI_KEY!,
+  memoryJson.memory ?? [],
+);
 
 // talk with ego
 // if user type the argument talk, start a chat with ego
 if (process.argv.includes("talk")) {
   const rl = readline.createInterface({
     input: process.stdin,
-    output: process.stdout
+    output: process.stdout,
   });
 
   console.log(chalk.cyan("Talk mode started. Type 'exit' to quit."));
 
   while (true) {
-    const userInput = await rl.question(chalk.green('You: '));
+    const userInput = await rl.question(chalk.green("You: "));
 
-    if (userInput.trim().toLowerCase() === 'exit') {
+    if (userInput.trim().toLowerCase() === "exit") {
       break;
     }
 
@@ -144,12 +154,14 @@ if (process.argv.includes("talk")) {
 
   rl.close();
 } else {
-  const ego_response = await ego_manager.run(generateMissionPrompt(userInfo[0].background));
+  const ego_response = await ego_manager.run(
+    generateMissionPrompt(userInfo[0].background),
+  );
   console.log(chalk.magenta(`Ego: ${ego_response}`));
 }
 
 await fs.writeFile(
-  '/home/martin-morel/Desktop/ego/memory.json',
+  memory_path,
   JSON.stringify({ memory: ego_manager.getMemory() }, null, 2),
-  'utf8'
+  "utf8",
 );
